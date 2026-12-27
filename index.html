@@ -58,18 +58,35 @@ h2.edit,.logo.edit{cursor:pointer;outline:3px dashed #ffcc00}
 #bar{position:fixed;left:16px;bottom:18px;display:flex;gap:8px}
 #bar button,dialog button{border:0;border-radius:30px;padding:10px 20px;margin:4px;background:#14713d;color:#fff;font:inherit;cursor:pointer;box-shadow:0 4px 12px #0004}
 dialog label{display:block;text-align:left;margin:8px 0}dialog input{box-sizing:border-box;width:100%;padding:9px;font:inherit;border:1px solid #9bb;border-radius:8px}
+
+.col{min-width:130px}.tree{min-width:max-content}.col{max-width:200px}
+body.editing{padding-bottom:90px}
+body.editing .tree{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;min-width:0;padding:20px 8px 0;align-items:start}
+body.editing .col{max-width:none;padding:0;animation:none}
+body.editing .col:before,body.editing .col:after,body.editing .stem{display:none}
+body.editing .tree>.add{min-height:76px}
+#busy{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:#062b1799;backdrop-filter:blur(4px);color:#fff;font-size:1.15rem}
+#busy[hidden],#toast[hidden]{display:none}
+#busy i{width:56px;height:56px;border-radius:50%;border:6px solid #fff4;border-top-color:#ffcc00;animation:spin .8s linear infinite}
+#toast{position:fixed;z-index:60;top:20px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;width:max-content;max-width:85vw;padding:14px 26px;border-radius:40px;background:#14713d;color:#fff;border:3px solid #ffcc00;box-shadow:0 10px 30px #0005;animation:drop .4s both}
+#toast.bad{background:#b3261e;border-color:#fff}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes drop{from{opacity:0;top:-20px}}
 </style></head><body>
 <header id="head"></header><div class="stem"></div><div class="scroll"><div class="tree" id="tree"></div></div>
 <div id="exam"></div>
-<dialog id="dlg"></dialog><div id="bar"></div>
+<dialog id="dlg"></dialog><div id="busy" role="status"><i></i><span>กำลังโหลดข้อมูล…</span></div><div id="toast" role="alert" hidden></div><div id="bar"></div>
 <script>
-const API='https://script.google.com/macros/s/AKfycbwRj0pMIomp6QHJ4Urk4tyLRiWroW7ZDl_df_lxNVhKzoornqclz-bp8gDyNuLeLPbw0g/exec';
+const API='https://script.google.com/macros/s/AKfycbyBKLnRjD37Li_46l1SlS8djuCIbsOuIyg5iUCH8tpRzAzbAmGLqsNv0JSOosAGc4bU/exec';
 let rows=[],base=[],password='',editing=false,dirty=false;
 const $=id=>document.getElementById(id);
 function el(tag,cls,text,click){const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;if(click)e.onclick=click;return e}
 async function call(body){
   const r=await fetch(API,body?{method:'POST',body:JSON.stringify(body),credentials:'omit'}:{credentials:'omit'});
   const d=await r.json();if(!d.ok)throw new Error(d.error);return d.rows}
+function busy(text){$('busy').hidden=!text;if(text)$('busy').querySelector('span').textContent=text}
+let timer;
+function toast(text,bad){const t=$('toast');t.hidden=true;void t.offsetWidth;t.textContent=(bad?'⚠️ ':'✅ ')+text;t.className=bad?'bad':'';t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,bad?6000:3000)}
 function form(title,fields,done,remove){
   const d=$('dlg'),f=el('form');f.method='dialog';f.append(el('h3','',title));
   const inputs=fields.map(([label,value,type])=>{const l=el('label','',label),i=el('input');i.type=type||'text';i.value=value;l.append(i);f.append(l);return i});
@@ -95,6 +112,7 @@ function heading(tag,cls,group){
 const addItem=group=>el('button','add','+ เพิ่มปุ่ม',()=>form('เพิ่มปุ่ม',[['ชื่อปุ่ม',''],['ลิงก์ (ใส่ทีหลังได้)','']],v=>{if(!v[0])return;rows.push([group,v[0],v[1]]);changed()}));
 const addGroup=prefix=>el('button','add','+ เพิ่มหัวข้อ',()=>form('เพิ่มหัวข้อ',[['ชื่อหัวข้อ',''],['ชื่อปุ่มแรก','']],v=>{if(!v[0]||!v[1])return;rows.push([prefix+v[0],v[1],'']);changed()}));
 function render(){
+  document.body.classList.toggle('editing',editing);
   const set=rows.find(r=>r[0]==='ตั้งค่า'),url=set?set[2]:'',m=url.match(/(?:\/d\/|id=)([\w-]+)/);
   let logo=el('div','logo','ตราโรงเรียน');
   if(/^https:\/\//i.test(url)){logo=el('img','logo');logo.src=m?'https://drive.google.com/thumbnail?id='+m[1]+'&sz=w300':url;logo.alt='ตราโรงเรียน'}
@@ -108,9 +126,16 @@ function render(){
   if(editing){$('tree').append(addGroup(''));$('exam').append(addGroup('สมศ|'))}
   $('bar').replaceChildren(...(editing?[el('button','',dirty?'💾 บันทึก *':'💾 บันทึก',save),el('button','','ออกจากโหมดแก้ไข',()=>location.reload())]:[el('button','','🔒 สำหรับเจ้าหน้าที่',login)]))}
 function login(){form('เข้าสู่ระบบ',[['รหัสผ่าน','','password']],async v=>{
-  try{rows=await call({action:'login',password:v[0]});base=structuredClone(rows);password=v[0];editing=true;render()}catch(e){alert(e.message)}})}
+  busy('กำลังเข้าสู่ระบบ…');
+  try{rows=await call({action:'login',password:v[0]});base=structuredClone(rows);password=v[0];editing=true;render();toast('เข้าสู่โหมดแก้ไขแล้ว')}
+  catch(e){toast(e.message,true)}finally{busy()}})}
+function keep(d){try{localStorage.setItem('qa-rows',JSON.stringify(d))}catch(e){}}
 async function save(){
-  try{rows=await call({action:'save',password,base,rows});base=structuredClone(rows);dirty=false;render();alert('บันทึกแล้ว')}catch(e){alert('บันทึกไม่สำเร็จ: '+e.message)}}
+  busy('กำลังบันทึก…');
+  try{rows=await call({action:'save',password,base,rows});base=structuredClone(rows);keep(rows);dirty=false;render();toast('บันทึกสำเร็จ')}
+  catch(e){toast('บันทึกไม่สำเร็จ: '+e.message,true)}finally{busy()}}
 onbeforeunload=e=>{if(dirty)e.preventDefault()};
-call().then(d=>{rows=d;render()}).catch(()=>$('tree').textContent='โหลดข้อมูลไม่ได้ กรุณารีเฟรช');
+try{const c=JSON.parse(localStorage.getItem('qa-rows'));if(c&&c.length){rows=c;render();busy()}}catch(e){}
+call().then(d=>{keep(d);if(!editing){const same=JSON.stringify(d)===JSON.stringify(rows);rows=d;if(!same)render()}})
+  .catch(()=>toast('โหลดข้อมูลล่าสุดไม่ได้ กรุณารีเฟรช',true)).finally(()=>{if(!editing)busy()});
 </script></body></html>
